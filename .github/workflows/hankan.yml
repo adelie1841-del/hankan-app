@@ -1,0 +1,53 @@
+name: hankan
+on:
+  push:
+    branches: [main]
+    paths: [hankan-source.zip]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  win-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV"
+      - run: test -n "$KEY" && echo "$KEY" | base64 -d > build/hankan.keystore
+        env: { KEY: "${{ secrets.HANKAN_KEYSTORE }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with: { path: "~/.gradle/caches\n~/.gradle/wrapper\n~/.cache/electron\n~/.cache/electron-builder", key: "win-android-${{ hashFiles('package-lock.json') }}" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - run: npm ci --ignore-scripts && npm i --no-save --force --ignore-scripts @koromix/koffi-win32-x64@3.5.1
+      - run: npm test && npx vite build
+      - run: npx cap add android && node build/android-setup.mjs
+      - name: Windows + Android
+        run: |
+          (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon > /tmp/gradle.log 2>&1) & A=$!
+          npx electron-builder --win dir --publish never
+          makensis -V2 -DVER=1.0.$HANKAN_BUILD -DROOT=$PWD -DOUT=$PWD/Hankan-Setup.exe build/setup.nsi
+          wait $A || { tail -60 /tmp/gradle.log; exit 1; }
+          cp android/app/build/outputs/apk/release/app-release.apk Hankan.apk
+      - run: gh release create "v1.0.$HANKAN_BUILD" Hankan.apk Hankan-Setup.exe --target "$GITHUB_SHA" --title "Hankan 1.0.$HANKAN_BUILD" --notes "Windows - Hankan-Setup.exe / Galaxy - Hankan.apk / Mac - Hankan-Mac.dmg / iPhone - Hankan.ipa"
+  apple:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npx vite build
+      - run: npx cap add ios && node build/ios-setup.mjs
+      - run: bash build/ios.sh
+        env: { SKIP_SIM: "${{ github.event_name == 'push' && '1' || '' }}" }
+      - run: bash build/mac.sh
+      - name: release
+        run: |
+          for i in $(seq 1 60); do gh release view "v1.0.$HANKAN_BUILD" > /dev/null 2>&1 && break; sleep 20; done
+          gh release upload "v1.0.$HANKAN_BUILD" Hankan-Mac.dmg Hankan-Mac.zip Hankan.ipa
