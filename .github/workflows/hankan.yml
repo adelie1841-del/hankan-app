@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV"
+      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV" && HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30)) node build/ver.cjs >> "$GITHUB_ENV"
       - run: test -n "$KEY" && echo "$KEY" | base64 -d > build/hankan.keystore
         env: { KEY: "${{ secrets.HANKAN_KEYSTORE }}" }
       - uses: actions/setup-node@v4
@@ -31,15 +31,15 @@ jobs:
         run: |
           (cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon > /tmp/gradle.log 2>&1) & A=$!
           npx electron-builder --win dir --publish never
-          makensis -V2 -DVER=1.0.$HANKAN_BUILD -DROOT=$PWD -DOUT=$PWD/Hankan-Setup.exe build/setup.nsi
+          makensis -V2 -DVER=$HANKAN_VER -DROOT=$PWD -DOUT=$PWD/Hankan-Setup.exe build/setup.nsi
           wait $A || { tail -60 /tmp/gradle.log; exit 1; }
           cp android/app/build/outputs/apk/release/app-release.apk Hankan.apk
-      - run: gh release create "v1.0.$HANKAN_BUILD" Hankan.apk Hankan-Setup.exe --target "$GITHUB_SHA" --title "Hankan 1.0.$HANKAN_BUILD" --notes "Windows - Hankan-Setup.exe / Galaxy - Hankan.apk / Mac - Hankan-Mac.dmg / iPhone - Hankan.ipa"
+      - run: gh release create "v$HANKAN_VER" Hankan.apk Hankan-Setup.exe --target "$GITHUB_SHA" --title "Hankan $HANKAN_VER" --notes "Windows - Hankan-Setup.exe / Galaxy - Hankan.apk / Mac - Hankan-Mac.dmg / iPhone - Hankan.ipa"
   apple:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV"
+      - run: unzip -oq hankan-source.zip && echo "HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30))" >> "$GITHUB_ENV" && HANKAN_BUILD=$((GITHUB_RUN_NUMBER + 30)) node build/ver.cjs >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci && npx vite build
@@ -49,5 +49,5 @@ jobs:
       - run: bash build/mac.sh
       - name: release
         run: |
-          for i in $(seq 1 60); do gh release view "v1.0.$HANKAN_BUILD" > /dev/null 2>&1 && break; sleep 20; done
-          gh release upload "v1.0.$HANKAN_BUILD" Hankan-Mac.dmg Hankan-Mac.zip Hankan.ipa
+          for i in $(seq 1 60); do gh release view "v$HANKAN_VER" > /dev/null 2>&1 && break; sleep 20; done
+          gh release upload "v$HANKAN_VER" Hankan-Mac.dmg Hankan-Mac.zip Hankan.ipa
